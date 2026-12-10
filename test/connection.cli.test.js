@@ -129,3 +129,16 @@ test('when sf org display fails, sf\'s own reason is passed on', async () => {
   await assert.rejects(getSalesforceOrgInfo(failing, mustNotRun), (err) => !err.message.includes('..')
   );
 });
+
+test('colored sf JSON (FORCE_COLOR, as in OrgDeck sessions) is still read', async () => {
+  // How sf 2.161 prints --json with FORCE_COLOR=1: color codes around every part.
+  const color = (json) => json.replace(/([{}\[\]]|"[^"]*"|\d+)/g, '\x1b[94m$1\x1b[39m');
+  const info = await getSalesforceOrgInfo(
+    async () => ({ stdout: color(JSON.stringify({ status: 0, result: {
+      id: '00D000000000001AAA', instanceUrl: 'https://example.my.salesforce.com', username: 'admin@example.com', accessToken: HIDDEN_TOKEN,
+    } })), stderr: '' }),
+    async () => ({ stdout: color(JSON.stringify({ status: 0, result: { accessToken: REAL_TOKEN } })), stderr: '' })
+  );
+  assert.equal(info.result.instanceUrl, 'https://example.my.salesforce.com');
+  assert.equal(info.result.accessToken, REAL_TOKEN);
+});

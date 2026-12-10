@@ -41,21 +41,28 @@ export function isUsableAccessToken(token: unknown): token is string {
   return typeof token === 'string' && /^00D[A-Za-z0-9]{12,15}!\S+$/.test(token);
 }
 
-/** Parses sf CLI --json output, skipping any warning text printed before the JSON. */
-function parseSfJson<T>(stdout: string): T {
-  const jsonStart = stdout.indexOf('{');
-  return JSON.parse(jsonStart >= 0 ? stdout.slice(jsonStart) : stdout) as T;
+/**
+ * Parses sf CLI --json output, skipping any warning text printed before the JSON.
+ * With FORCE_COLOR set (terminals and tools such as OrgDeck set it), sf colors its JSON,
+ * so terminal color codes are removed first.
+ */
+export function parseSfJson<T>(stdout: string): T {
+  const plain = stdout.replace(/\x1b\[[0-9;]*m/g, '');
+  const jsonStart = plain.indexOf('{');
+  return JSON.parse(jsonStart >= 0 ? plain.slice(jsonStart) : plain) as T;
 }
 
 /**
- * Runs the sf CLI. On Windows sf is a .cmd file, which needs a shell, and the shell
- * splits an unquoted path like C:\Program Files\sf\bin\sf.cmd at the space, so quote it.
+ * Runs the sf CLI, with color and auto-update off so the output is plain JSON.
+ * On Windows sf is a .cmd file, which needs a shell, and the shell splits an unquoted
+ * path like C:\Program Files\sf\bin\sf.cmd at the space, so quote it.
  */
 function runSf(args: string[]): Promise<ExecResult> {
   const isWindows = process.platform === 'win32';
   const sf = resolveSfExecutable();
   const command = isWindows && sf.includes(' ') ? `"${sf}"` : sf;
-  return execFileAsync(command, args, { shell: isWindows });
+  const env = { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0', SF_AUTOUPDATE_DISABLE: 'true' };
+  return execFileAsync(command, args, { shell: isWindows, env });
 }
 
 // sf usernames and aliases. On Windows sf runs through a shell, so nothing else is passed to it.
@@ -152,13 +159,9 @@ export async function getSalesforceOrgInfo(
       stdout = 'stdout' in err ? err.stdout || '' : '';
     }
 
-    // Parse JSON — strip any warning lines SF CLI prints before the JSON blob
-    const jsonStart = stdout.indexOf('{');
-    const cleanedStdout = jsonStart >= 0 ? stdout.slice(jsonStart) : stdout;
-
     let response: SalesforceCLIResponse;
     try {
-      response = JSON.parse(cleanedStdout);
+      response = parseSfJson(stdout);
     } catch (parseErr) {
       throw new Error('Failed to parse Salesforce CLI output. Ensure sf CLI is installed and configured correctly.');
     }
