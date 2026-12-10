@@ -4,6 +4,7 @@ import { ConnectionType, ConnectionConfig, SalesforceCLIResponse } from '../type
 import https from 'https';
 import querystring from 'querystring';
 import { execFile } from 'child_process';
+import { existsSync } from 'fs';
 import { promisify } from 'util';
 import { redactSensitiveFields } from './logging.js';
 
@@ -21,13 +22,76 @@ function resolveSfExecutable(): string {
       'C:\\Program Files\\sf\\bin\\sf.cmd',
       'C:\\Program Files (x86)\\sf\\bin\\sf.cmd',
     ].filter(Boolean) as string[];
-    // eslint-disable-next-line @typescript-eslint/no-var-requires
-    const fs = require('fs');
+    // Imported at the top: this package is an ES module, so require() is not defined here.
     for (const candidate of candidates) {
-      try { if (fs.existsSync(candidate)) return candidate; } catch {}
+      try { if (existsSync(candidate)) return candidate; } catch {}
     }
   }
   return 'sf';
+}
+
+type ExecResult = { stdout: string; stderr: string };
+
+/**
+ * A usable Salesforce access token is a session ID: the 15- or 18-character org ID
+ * (which starts with 00D), a "!", then the session part. Since sf 2.1xx,
+ * `sf org display --json` hides the token behind a placeholder, which fails this check.
+ */
+export function isUsableAccessToken(token: unknown): token is string {
+  return typeof token === 'string' && /^00D[A-Za-z0-9]{12,15}!\S+$/.test(token);
+}
+
+/** Parses sf CLI --json output, skipping any warning text printed before the JSON. */
+function parseSfJson<T>(stdout: string): T {
+  const jsonStart = stdout.indexOf('{');
+  return JSON.parse(jsonStart >= 0 ? stdout.slice(jsonStart) : stdout) as T;
+}
+
+/**
+ * Runs the sf CLI. On Windows sf is a .cmd file, which needs a shell, and the shell
+ * splits an unquoted path like C:\Program Files\sf\bin\sf.cmd at the space, so quote it.
+ */
+function runSf(args: string[]): Promise<ExecResult> {
+  const isWindows = process.platform === 'win32';
+  const sf = resolveSfExecutable();
+  const command = isWindows && sf.includes(' ') ? `"${sf}"` : sf;
+  return execFileAsync(command, args, { shell: isWindows });
+}
+
+function defaultExecShowAccessToken(targetOrg: string): Promise<ExecResult> {
+  // --json skips the confirmation prompt, so this never waits on input.
+  return runSf(['org', 'auth', 'show-access-token', '--target-org', targetOrg, '--json']);
+}
+
+/**
+ * Gets the real access token with `sf org auth show-access-token`, the command newer sf
+ * versions provide now that `sf org display` hides it.
+ */
+async function getAccessTokenFromCli(
+  targetOrg: string,
+  execShowAccessToken: (targetOrg: string) => Promise<ExecResult>
+): Promise<string> {
+  // On Windows the command runs through a shell, so allow only characters a username or alias can hold.
+  if (!/^[\w.@+\-]+$/.test(targetOrg)) {
+    throw new Error(`Unexpected org username "${targetOrg}" from sf org display.`);
+  }
+  let stdout = '';
+  try {
+    stdout = (await execShowAccessToken(targetOrg)).stdout;
+  } catch (err: any) {
+    stdout = err && 'stdout' in err ? err.stdout || '' : '';
+  }
+  let response: { status?: number; result?: { accessToken?: string } };
+  try {
+    response = parseSfJson(stdout);
+  } catch {
+    throw new Error('sf org display hid the access token, and "sf org auth show-access-token --json" did not return JSON. Update the Salesforce CLI and try again.');
+  }
+  const token = response.result?.accessToken;
+  if (response.status !== 0 || !isUsableAccessToken(token)) {
+    throw new Error(`sf org display hid the access token, and "sf org auth show-access-token --target-org ${targetOrg}" did not return one. Run it manually to diagnose.`);
+  }
+  return token;
 }
 
 /**
@@ -46,8 +110,9 @@ function getApiVersion(): string | undefined {
 }
 
 export async function getSalesforceOrgInfo(
-  execSfOrgDisplay: () => Promise<{ stdout: string; stderr: string }> = () =>
-    execFileAsync(resolveSfExecutable(), ['org', 'display', '--json'], { shell: process.platform === 'win32' })
+  execSfOrgDisplay: () => Promise<ExecResult> = () =>
+    runSf(['org', 'display', '--json']),
+  execShowAccessToken: (targetOrg: string) => Promise<ExecResult> = defaultExecShowAccessToken
 ): Promise<SalesforceCLIResponse> {
   try {
     console.error(`Executing Salesforce CLI: sf org display --json`);
@@ -90,8 +155,18 @@ export async function getSalesforceOrgInfo(
       throw new Error(`Salesforce CLI command failed (status: ${response.status}). Run "sf org display" manually to diagnose.`);
     }
 
-    if (!response.result || !response.result.accessToken || !response.result.instanceUrl) {
+    if (!response.result || !response.result.instanceUrl) {
       throw new Error('Salesforce CLI did not return valid credentials. Run "sf org display --json" to verify.');
+    }
+
+    // Older sf versions return the real token here; newer ones hide it, so fetch it separately
+    // for the same org that sf org display reported.
+    if (!isUsableAccessToken(response.result.accessToken)) {
+      if (!response.result.username) {
+        throw new Error('sf org display hid the access token and gave no username to fetch it with. Run "sf org display --json" to verify.');
+      }
+      console.error('[Salesforce CLI] sf org display hid the access token; getting it with sf org auth show-access-token');
+      response.result.accessToken = await getAccessTokenFromCli(response.result.username, execShowAccessToken);
     }
 
     return response;
