@@ -58,6 +58,23 @@ function runSf(args: string[]): Promise<ExecResult> {
   return execFileAsync(command, args, { shell: isWindows });
 }
 
+// sf usernames and aliases. On Windows sf runs through a shell, so nothing else is passed to it.
+const SAFE_ORG_NAME = /^[\w.@+\-]+$/;
+
+/**
+ * Arguments for `sf org display`. With SALESFORCE_TARGET_ORG set (a username or alias),
+ * the server signs in to that org; without it, sf picks the org as usual: SF_TARGET_ORG
+ * in the environment, then the project's or the global target-org config.
+ */
+export function sfOrgDisplayArgs(env: NodeJS.ProcessEnv = process.env): string[] {
+  const targetOrg = env.SALESFORCE_TARGET_ORG?.trim();
+  if (!targetOrg) return ['org', 'display', '--json'];
+  if (!SAFE_ORG_NAME.test(targetOrg)) {
+    throw new Error(`Invalid SALESFORCE_TARGET_ORG "${targetOrg}". Use an sf username or alias (letters, digits, and . @ + - _).`);
+  }
+  return ['org', 'display', '--target-org', targetOrg, '--json'];
+}
+
 function defaultExecShowAccessToken(targetOrg: string): Promise<ExecResult> {
   // --json skips the confirmation prompt, so this never waits on input.
   return runSf(['org', 'auth', 'show-access-token', '--target-org', targetOrg, '--json']);
@@ -72,7 +89,7 @@ async function getAccessTokenFromCli(
   execShowAccessToken: (targetOrg: string) => Promise<ExecResult>
 ): Promise<string> {
   // On Windows the command runs through a shell, so allow only characters a username or alias can hold.
-  if (!/^[\w.@+\-]+$/.test(targetOrg)) {
+  if (!SAFE_ORG_NAME.test(targetOrg)) {
     throw new Error(`Unexpected org username "${targetOrg}" from sf org display.`);
   }
   let stdout = '';
@@ -110,12 +127,16 @@ function getApiVersion(): string | undefined {
 }
 
 export async function getSalesforceOrgInfo(
-  execSfOrgDisplay: () => Promise<ExecResult> = () =>
-    runSf(['org', 'display', '--json']),
+  execSfOrgDisplay?: () => Promise<ExecResult>,
   execShowAccessToken: (targetOrg: string) => Promise<ExecResult> = defaultExecShowAccessToken
 ): Promise<SalesforceCLIResponse> {
   try {
-    console.error(`Executing Salesforce CLI: sf org display --json`);
+    if (!execSfOrgDisplay) {
+      // Built here, outside the try below, so a bad SALESFORCE_TARGET_ORG reports itself.
+      const displayArgs = sfOrgDisplayArgs();
+      execSfOrgDisplay = () => runSf(displayArgs);
+      console.error(`Executing Salesforce CLI: sf ${displayArgs.join(' ')}`);
+    }
 
     let stdout = '';
     let execError: Error | null = null;

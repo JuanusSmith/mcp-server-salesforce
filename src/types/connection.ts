@@ -16,7 +16,9 @@ export enum ConnectionType {
   
   /**
    * Salesforce CLI authentication using sf org display command
-   * Requires Salesforce CLI to be installed and an authenticated org
+   * (and sf org auth show-access-token when newer sf versions hide the token).
+   * Requires Salesforce CLI to be installed and an authenticated org.
+   * Optional SALESFORCE_TARGET_ORG picks the org by username or alias.
    */
   Salesforce_CLI = 'Salesforce_CLI',
 

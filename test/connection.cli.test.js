@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { getSalesforceOrgInfo, isUsableAccessToken } from '../dist/utils/connection.js';
+import { getSalesforceOrgInfo, isUsableAccessToken, sfOrgDisplayArgs } from '../dist/utils/connection.js';
 
 // Fake values only: shaped like a real session ID, never a real one.
 const REAL_TOKEN = '00D000000000001!AQEAQFakeSessionPartForTests.abc123';
@@ -77,4 +77,23 @@ test('refuses a username with shell characters before running anything', async (
     getSalesforceOrgInfo(display(HIDDEN_TOKEN, { username: 'a@b.com & calc' }), mustNotRun),
     /Unexpected org username/
   );
+});
+
+test('SALESFORCE_TARGET_ORG adds --target-org to sf org display; unset leaves the choice to sf', () => {
+  assert.deepEqual(sfOrgDisplayArgs({}), ['org', 'display', '--json']);
+  assert.deepEqual(sfOrgDisplayArgs({ SALESFORCE_TARGET_ORG: '  ' }), ['org', 'display', '--json']);
+  assert.deepEqual(sfOrgDisplayArgs({ SALESFORCE_TARGET_ORG: 'ATOM' }), ['org', 'display', '--target-org', 'ATOM', '--json']);
+  assert.deepEqual(sfOrgDisplayArgs({ SALESFORCE_TARGET_ORG: 'admin@example.com.uat' }),
+    ['org', 'display', '--target-org', 'admin@example.com.uat', '--json']);
+});
+
+test('an unsafe SALESFORCE_TARGET_ORG is refused with a clear message, before sf runs', async () => {
+  assert.throws(() => sfOrgDisplayArgs({ SALESFORCE_TARGET_ORG: 'ATOM & calc' }), /Invalid SALESFORCE_TARGET_ORG/);
+  const saved = process.env.SALESFORCE_TARGET_ORG;
+  process.env.SALESFORCE_TARGET_ORG = 'ATOM"; calc';
+  try {
+    await assert.rejects(getSalesforceOrgInfo(undefined, mustNotRun), /Invalid SALESFORCE_TARGET_ORG/);
+  } finally {
+    if (saved === undefined) delete process.env.SALESFORCE_TARGET_ORG; else process.env.SALESFORCE_TARGET_ORG = saved;
+  }
 });

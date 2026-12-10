@@ -203,6 +203,21 @@ By default, the server uses the jsforce library's default Salesforce API version
 
 The value must look like `"62.0"` (major version dot minor version).
 
+### Optional: Target Org (Salesforce CLI authentication)
+
+With `Salesforce_CLI` authentication, the server signs in to whichever org sf would use: `SF_TARGET_ORG` in the server's environment, then the project's or the global `target-org` config. To pin a server entry to one org, set `SALESFORCE_TARGET_ORG` to an sf username or alias. It takes precedence over all of those:
+
+```json
+"env": {
+  "SALESFORCE_CONNECTION_TYPE": "Salesforce_CLI",
+  "SALESFORCE_TARGET_ORG": "my-uat-sandbox"
+}
+```
+
+This is useful when you register one server per org (for example `atom-sf` and `vfc-sf`). The value may contain only letters, digits and `. @ + - _`.
+
+> **Newer sf versions** (seen on 2.161) hide the access token in `sf org display`. The server detects this and gets the token with `sf org auth show-access-token` for the same org, so no setup change is needed.
+
 ### Usage with Claude Desktop
 
 Add to your `claude_desktop_config.json`:
