@@ -91,6 +91,10 @@ sf config set target-org production --global
 
 The \`--global\` flag is required — without it, the command expects a Salesforce DX project directory.
 
+The server signs in to whichever org sf would use: \`SF_TARGET_ORG\` in its environment, then this \`target-org\` config. To pin a server entry to one org instead, add \`"SALESFORCE_TARGET_ORG": "<username or alias>"\` to its \`env\` in Step 5. This is useful when you register the server once per org.
+
+> **Newer sf versions** (seen on 2.161) hide the access token in \`sf org display\`. The server then gets it with \`sf org auth show-access-token\` for the same org, so nothing extra is needed.
+
 ### Step 5: Add the MCP Server to Claude
 
 Choose the setup for the Claude product(s) you use. You can do both.
@@ -191,6 +195,11 @@ Once connected, Claude can:
 2. **No default org set** — run \`sf config set target-org production --global\`.
 3. **API access not enabled** — your Salesforce profile must have "API Enabled" permission. Contact your Salesforce admin.
 4. **Node.js not installed or below v18** — check with \`node --version\`.
+5. **"The sf login for <org> has expired"** — run the \`sf org login web --alias <org>\` command the error gives.
+6. **"No authorization information found for <org>"** — the \`SALESFORCE_TARGET_ORG\` value isn't an sf login on this computer. Check the alias or username with \`sf org list\`.
+7. **"sf org display hid the access token, and ... did not return one"** — update the Salesforce CLI (\`sf update\`), then run the quoted \`sf org auth show-access-token\` command yourself to see sf's error.
+8. **Wrong org** — the server uses \`SALESFORCE_TARGET_ORG\` first, then \`SF_TARGET_ORG\` in its environment, then \`sf config get target-org\`.
+9. **sf not found on Windows** — set \`SF_CLI_PATH\` to the full path of \`sf.cmd\`.
 
 ### npm cache errors (EEXIST, EACCES, TAR_ENTRY_ERROR)
 

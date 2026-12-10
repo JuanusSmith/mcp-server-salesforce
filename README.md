@@ -3,7 +3,7 @@
 > **Note:** This is a fork of [tsmztech/mcp-server-salesforce](https://github.com/tsmztech/mcp-server-salesforce)
 > with fixes for SOQL injection vulnerabilities and checkbox/field-type handling bugs in the query tools.
 
-**Current version: 1.3.1** — adds an `Access_Token` connection type and `SALESFORCE_API_VERSION` support, on top of 1.3.0's describe-result caching, `fields` filter, and `forceRefresh` option for `salesforce_describe_object`. See [CHANGELOG.md](./CHANGELOG.md) for full release history.
+**Current version: 1.3.2** — fixes `Salesforce_CLI` sign-in with newer sf versions (sf 2.161 hides the access token in `sf org display`), with colored sf output, and on Windows. It also adds `SALESFORCE_TARGET_ORG` to pin a server entry to one org, and clearer sign-in errors. This builds on 1.3.1's `Access_Token` connection type and `SALESFORCE_API_VERSION` support, and 1.3.0's describe-result caching. See [CHANGELOG.md](./CHANGELOG.md) for full release history.
 
 An MCP (Model Context Protocol) server implementation that integrates Claude with Salesforce, enabling natural language interactions with your Salesforce data and metadata. This server allows Claude to query, modify, and manage your Salesforce objects and records using everyday language.
 
@@ -17,7 +17,7 @@ An MCP (Model Context Protocol) server implementation that integrates Claude wit
 * **Cross-Object Search**: Search across multiple objects using SOSL
 * **Apex Code Management**: Read, create, and update Apex classes and triggers
 * **Intuitive Error Handling**: Clear feedback with Salesforce-specific error details
-* **Switchable Authentication**: Supports multiple orgs. Easily switch your active Salesforce org based on the default org configured in your VS Code workspace (use Salesforce_CLI authentication for this feature).
+* **Switchable Authentication**: Supports multiple orgs. With Salesforce_CLI authentication, the server uses the org sf would use (your workspace's default org, or `SF_TARGET_ORG`), or the one you pin with `SALESFORCE_TARGET_ORG`.
 
 ## Installation
 
@@ -167,22 +167,28 @@ You can connect to Salesforce using one of three authentication methods:
 5. **Important**: Note your instance URL (e.g., `https://your-domain.my.salesforce.com`) as it's required for authentication
 
 #### 3. Salesforce CLI Authentication (Recommended for local/dev) (contribution by @andrea9293)
-1. Install and authenticate Salesforce CLI (`sf`).
+1. Install and authenticate Salesforce CLI (`sf`), for example with `sf org login web --alias myorg`.
 2. Make sure your org is authenticated and accessible via `sf org display --json` in the root of your Salesforce project.
-3. The server will automatically retrieve the access token and instance url using the CLI.
+3. The server will automatically retrieve the access token and instance url using the CLI. With newer sf versions, which hide the token in `sf org display`, it gets the token with `sf org auth show-access-token` for the same org.
+4. Optional: set `SALESFORCE_TARGET_ORG` to an sf username or alias to always use that org (see [Target Org](#optional-target-org-salesforce-cli-authentication)).
+
+> **Finding sf on Windows:** the server looks in `C:\Program Files\sf\bin\sf.cmd` (and the x86 folder) before your PATH. If sf is installed elsewhere, set `SF_CLI_PATH` to the full path of `sf.cmd`.
 
 > **Windows Store Claude Desktop:** PATH inheritance issues can break `Salesforce_CLI` auth in that environment.
 > Use `User_Password` auth instead if you're running the Windows Store build.
 
 ### Usage with Claude Code
 
-Since Claude Code runs from a terminal, it inherits your system PATH normally, so `SF_CLI`/`Salesforce_CLI` auth works reliably here.
+Since Claude Code runs from a terminal, it inherits your system PATH normally, so `Salesforce_CLI` auth works reliably here.
 
 ```bash
-claude mcp add salesforce -- node ./dist/index.js \
-  --env SALESFORCE_CONNECTION_TYPE=SF_CLI \
-  --env SALESFORCE_ORG_ALIAS=myorg
+claude mcp add salesforce \
+  --env SALESFORCE_CONNECTION_TYPE=Salesforce_CLI \
+  --env SALESFORCE_TARGET_ORG=myorg \
+  -- node /absolute/path/to/mcp-server-salesforce/dist/index.js
 ```
+
+The `--env` options go before `--`; everything after `--` is the command that starts the server. Leave out `SALESFORCE_TARGET_ORG` to use whichever org sf would use (`SF_TARGET_ORG` or your `target-org` config). To give each org its own entry, add the server once per org under different names (for example `atom-sf` and `vfc-sf`), each with its own `SALESFORCE_TARGET_ORG`.
 
 Verify the connection:
 ```bash
@@ -394,7 +400,12 @@ Examples with Field Level Security:
 |---|---|
 | `! Needs authentication` in `claude mcp list` | Re-run `sf org login web`, session likely expired |
 | Server won't start / immediate crash | Re-run `npm run build`, check Node version |
-| Wrong org being queried | Check `sf config get target-org` or your `SALESFORCE_ORG_ALIAS` value |
+| Wrong org being queried | Check `SALESFORCE_TARGET_ORG` in the server's config, then `SF_TARGET_ORG` in its environment, then `sf config get target-org`, in that order |
+| `The sf login for <org> has expired` | Run the `sf org login web --alias <org>` command the error gives |
+| `No authorization information found for <org>` | The alias or username in `SALESFORCE_TARGET_ORG` isn't an sf login on this computer. Check `sf org list` |
+| `Invalid SALESFORCE_TARGET_ORG` | Use only an sf username or alias: letters, digits and `. @ + - _` |
+| `sf org display hid the access token, and "sf org auth show-access-token …" did not return one` | Update the Salesforce CLI (`sf update`), then run the quoted command yourself to see sf's error |
+| `Failed to parse Salesforce CLI output` | Run `sf org display --json` yourself. If it prints anything other than JSON, fix that first (for example, an sf update prompt or a broken install) |
 | Works in Claude Code but not Desktop (Windows Store) | Use `User_Password` auth, not `Salesforce_CLI` — PATH inheritance issue |
 
 ## Development
