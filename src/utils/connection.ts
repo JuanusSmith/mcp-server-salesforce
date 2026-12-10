@@ -173,7 +173,19 @@ export async function getSalesforceOrgInfo(
     }
 
     if (execError || response.status !== 0) {
-      throw new Error(`Salesforce CLI command failed (status: ${response.status}). Run "sf org display" manually to diagnose.`);
+      // Pass on sf's own reason, e.g. "No authorization information found for NoSuchOrg."
+      const sfReason = typeof response.message === 'string'
+        ? response.message.replace(/^Parsing --target-org\s*/, '').replace(/\s*See more help with --help\s*$/, '').replace(/\s+/g, ' ').trim().replace(/\.$/, '')
+        : '';
+      throw new Error(`Salesforce CLI command failed (status: ${response.status})${sfReason ? `: ${sfReason}` : ''}. Run "sf org display" manually to diagnose.`);
+    }
+
+    // sf still answers for an org whose login has expired, with a stale token that fails on
+    // the first API call. Say so now, while sf's reason is at hand.
+    const connectedStatus = response.result?.connectedStatus;
+    if (typeof connectedStatus === 'string' && /unable to refresh|expired/i.test(connectedStatus)) {
+      const org = response.result.alias || response.result.username;
+      throw new Error(`The sf login for ${org} has expired (${connectedStatus}). Log in again with "sf org login web --alias ${org}".`);
     }
 
     if (!response.result || !response.result.instanceUrl) {

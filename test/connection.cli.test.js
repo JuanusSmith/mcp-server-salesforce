@@ -97,3 +97,35 @@ test('an unsafe SALESFORCE_TARGET_ORG is refused with a clear message, before sf
     if (saved === undefined) delete process.env.SALESFORCE_TARGET_ORG; else process.env.SALESFORCE_TARGET_ORG = saved;
   }
 });
+
+test('an org whose sf login expired fails at sign-in, with the fix to run', async () => {
+  await assert.rejects(
+    getSalesforceOrgInfo(display(REAL_TOKEN, {
+      alias: 'VFC',
+      connectedStatus: 'Unable to refresh session due to: Error authenticating with the refresh token due to: expired access/refresh token',
+    }), mustNotRun),
+    /sf login for VFC has expired .*sf org login web --alias VFC/
+  );
+});
+
+test('a scratch org with no connectedStatus still signs in', async () => {
+  const info = await getSalesforceOrgInfo(display(REAL_TOKEN, { connectedStatus: undefined }), mustNotRun);
+  assert.equal(info.result.accessToken, REAL_TOKEN);
+});
+
+test('when sf org display fails, sf\'s own reason is passed on', async () => {
+  const failing = async () => {
+    const err = new Error('exit 2');
+    err.stdout = JSON.stringify({
+      status: 2, name: 'NamedOrgNotFoundError',
+      message: 'Parsing --target-org \n\tNo authorization information found for NoSuchOrg.\nSee more help with --help',
+    });
+    throw err;
+  };
+  await assert.rejects(
+    getSalesforceOrgInfo(failing, mustNotRun),
+    /status: 2\): No authorization information found for NoSuchOrg\. Run "sf org display"/
+  );
+  await assert.rejects(getSalesforceOrgInfo(failing, mustNotRun), (err) => !err.message.includes('..')
+  );
+});
