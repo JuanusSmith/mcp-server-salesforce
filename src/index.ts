@@ -9,6 +9,17 @@ import {
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
 import * as dotenv from "dotenv";
+import { readFileSync } from "fs";
+
+// The version reported to MCP clients comes from package.json (one folder up from dist/), so it
+// can't fall behind a release.
+const PACKAGE_VERSION: string = (() => {
+  try {
+    return JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version || "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+})();
 
 import { createSalesforceConnection, clearConnectionCache } from "./utils/connection.js";
 import {
@@ -69,7 +80,7 @@ dotenv.config({ quiet: true });
 const server = new Server(
   {
     name: "salesforce-mcp-server",
-    version: "1.1.0",
+    version: PACKAGE_VERSION,
   },
   {
     capabilities: {
