@@ -16,7 +16,9 @@ export enum ConnectionType {
   
   /**
    * Salesforce CLI authentication using sf org display command
-   * Requires Salesforce CLI to be installed and an authenticated org
+   * (and sf org auth show-access-token when newer sf versions hide the token).
+   * Requires Salesforce CLI to be installed and an authenticated org.
+   * Optional SALESFORCE_TARGET_ORG picks the org by username or alias.
    */
   Salesforce_CLI = 'Salesforce_CLI',
 
@@ -59,8 +61,12 @@ export interface SalesforceCLIResponse {
     instanceUrl: string;
     username: string;
     clientId: string;
-    connectedStatus: string;
+    /** "Connected", or why sf can't refresh the login. Scratch orgs may leave it out. */
+    connectedStatus?: string;
     alias?: string;
   };
   warnings?: string[];
+  /** On failure (status != 0): sf's error name and message, e.g. NamedOrgNotFoundError. */
+  name?: string;
+  message?: string;
 }
